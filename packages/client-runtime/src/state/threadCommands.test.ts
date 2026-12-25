@@ -517,6 +517,12 @@ describe("remote thread lifecycle commands", () => {
       const request = yield* Queue.take(h.requests);
       yield* Deferred.succeed(request.reply, { sequence: 3 });
       expect((yield* Fiber.join(result))._tag).toBe("Success");
+      const preview = h.registry.get(h.visibleAtom)?.threads[0];
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        threads: [...SNAPSHOT.threads, { ...SNAPSHOT.threads[0]!, id: ThreadId.make("other") }],
+      });
+      expect(h.registry.get(h.visibleAtom)?.threads[0]).toBe(preview);
       const changed = {
         ...SNAPSHOT,
         snapshotSequence: 2,

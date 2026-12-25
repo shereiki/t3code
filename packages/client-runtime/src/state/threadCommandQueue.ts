@@ -55,6 +55,21 @@ const EMPTY_PENDING: ReadonlyArray<PendingThreadUpdate> = [];
 const isShown = (update: PendingThreadUpdate, snapshot: OrchestrationV2ShellSnapshot) =>
   update.sequence === undefined || update.sequence > snapshot.snapshotSequence;
 
+// A bulk settle adds one update at a time. Replacing every waiting row on each addition
+// would notify its subscribers even when neither the row nor its command changed.
+const appliedRows = new WeakMap<
+  PendingThreadUpdate,
+  { source: OrchestrationV2ThreadShell; result: OrchestrationV2ThreadShell }
+>();
+
+function applyPendingUpdate(source: OrchestrationV2ThreadShell, update: PendingThreadUpdate) {
+  const previous = appliedRows.get(update);
+  if (previous?.source === source) return previous.result;
+  const result = update.apply(source);
+  appliedRows.set(update, { source, result });
+  return result;
+}
+
 /** The snapshot with the updates it does not reflect yet; the snapshot itself when there are none. */
 export function applyPendingThreadUpdates(
   snapshot: OrchestrationV2ShellSnapshot,
@@ -70,8 +85,8 @@ export function applyPendingThreadUpdates(
   if (byThread.size === 0) return snapshot;
   return {
     ...snapshot,
-    threads: snapshot.threads.map((thread) =>
-      (byThread.get(thread.id) ?? []).reduce((current, update) => update.apply(current), thread),
+    threads: snapshot.threads.map(
+      (thread) => byThread.get(thread.id)?.reduce(applyPendingUpdate, thread) ?? thread,
     ),
   };
 }
